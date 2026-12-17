@@ -150,8 +150,8 @@ export class ModelRouter {
   private readonly routes: Record<string, ProviderName>;
   private readonly yamlRoutesOverride?: Record<string, RouteTarget[]>;
   private readonly factories: Partial<Record<ProviderName, ProviderFactory>>;
-  private readonly primaryOverride?: ProviderName | null;
-  private readonly fallbacksOverride?: ProviderName[];
+  private primaryOverride?: ProviderName | null;
+  private fallbacksOverride?: ProviderName[];
   private readonly fallbackModels: Record<ProviderName, string>;
   private readonly maxRetriesOverride?: number;
   private readonly retryDelayMsOverride?: number;
@@ -177,6 +177,18 @@ export class ModelRouter {
         failureThreshold: settings.circuitBreakerFailureThreshold,
         cooldownSeconds: settings.circuitBreakerCooldownSeconds,
       });
+  }
+
+  updateRoutingConfig(patch: {
+    primaryProvider?: ProviderName | null;
+    fallbackProviders?: ProviderName[];
+  }): void {
+    if (patch.primaryProvider !== undefined) {
+      this.primaryOverride = patch.primaryProvider;
+    }
+    if (patch.fallbackProviders !== undefined) {
+      this.fallbacksOverride = [...patch.fallbackProviders];
+    }
   }
 
   private getEffectiveRoutes(): Record<string, ProviderName> {

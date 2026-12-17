@@ -880,7 +880,15 @@ describe("LLM Gateway", () => {
         assert.equal(betaSummary.remainingBudgetUsd, 0);
         assert.equal(betaSummary.dailyTokensUsed, 14);
       },
-      { auth, rateLimiter, budgetTracker, requireAuth: true },
+      {
+        auth,
+        rateLimiter,
+        budgetTracker,
+        cache: new (await import("../src/cache/responseCache.js")).ResponseCache({
+          enabled: false,
+        }),
+        requireAuth: true,
+      },
     );
   });
 });

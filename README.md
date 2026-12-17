@@ -68,11 +68,14 @@ print(response.choices[0].message.content)
 ## API
 
 - `GET /health`: health check.
-- `GET /v1/models`: OpenAI-style model list, including configured fallback chains.
+- `GET /v1/models`: OpenAI-style model list, including configured fallback chains and dynamic tiers (`auto`, `cheap`, `smart`).
 - `GET /v1/providers`: provider and circuit-breaker status.
-- `POST /v1/chat/completions`: OpenAI-compatible chat completion; supports SSE streaming.
+- `POST /v1/chat/completions`: OpenAI-compatible chat completion; supports SSE streaming, exact/semantic caching (`X-Gateway-Cache`), prompt safety filters (`X-Gateway-Safety`), and dynamic cheap/smart routing (`X-Gateway-Routing-Tier`).
 - `GET /metrics`: Prometheus metrics.
-- `GET /admin/teams`: protected team usage and rate-limit status.
+- `GET /admin`: Web Admin Console UI for teams, budgets, fallback order, cost reports, and test requests.
+- `GET /admin/teams`, `POST /admin/teams`, `PATCH /admin/teams/:id`: protected team management and budget/rate-limit status.
+- `GET /admin/reports/cost`: protected JSON or CSV (`?format=csv`) cost attribution and savings report.
+- `GET /admin/cache`, `POST /admin/cache/clear`, `GET /admin/config`, `PATCH /admin/config`: protected cache and runtime routing/safety controls.
 
 Errors use a stable OpenAI-compatible envelope:
 ```json

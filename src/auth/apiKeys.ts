@@ -123,19 +123,123 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
 
 export class TeamAuthService {
   private readonly teamsProvider: () => TeamConfig[];
+  private runtimeTeams: TeamConfig[] | null = null;
 
   constructor(teams?: TeamConfig[] | (() => TeamConfig[])) {
     if (Array.isArray(teams)) {
-      this.teamsProvider = () => teams;
+      this.runtimeTeams = teams.map((t) => ({ ...t }));
+      this.teamsProvider = () => this.runtimeTeams!;
     } else if (typeof teams === "function") {
       this.teamsProvider = teams;
     } else {
-      this.teamsProvider = () => loadTeamsConfig();
+      this.teamsProvider = () => {
+        if (!this.runtimeTeams) {
+          this.runtimeTeams = loadTeamsConfig();
+        }
+        return this.runtimeTeams;
+      };
     }
   }
 
   getTeams(): TeamConfig[] {
     return this.teamsProvider();
+  }
+
+  upsertTeam(input: {
+    id: string;
+    name: string;
+    apiKey?: string;
+    apiKeyHash?: string;
+    monthlyBudgetUsd?: number;
+    rpmLimit?: number;
+    dailyTokenLimit?: number;
+    enabled?: boolean;
+  }): TeamConfig {
+    const id = input.id.trim();
+    if (!id) {
+      throw new GatewayError("Team 'id' is required.", {
+        statusCode: 400,
+        errorType: "invalid_request_error",
+        code: "invalid_request_body",
+        param: "id",
+        retryable: false,
+      });
+    }
+    const list = this.getTeams();
+    const existingIdx = list.findIndex((t) => t.id === id);
+    const apiKeyHash = input.apiKey
+      ? hashApiKey(input.apiKey.trim())
+      : input.apiKeyHash
+        ? input.apiKeyHash.trim().toLowerCase()
+        : existingIdx >= 0
+          ? list[existingIdx].apiKeyHash
+          : "";
+    if (!apiKeyHash) {
+      throw new GatewayError("An 'apiKey' or 'apiKeyHash' is required when creating a team.", {
+        statusCode: 400,
+        errorType: "invalid_request_error",
+        code: "invalid_request_body",
+        param: "apiKey",
+        retryable: false,
+      });
+    }
+
+    const updated: TeamConfig = {
+      id,
+      name: input.name.trim() || id,
+      apiKeyHash,
+      monthlyBudgetUsd: input.monthlyBudgetUsd ?? (existingIdx >= 0 ? list[existingIdx].monthlyBudgetUsd : 50),
+      rpmLimit: input.rpmLimit ?? (existingIdx >= 0 ? list[existingIdx].rpmLimit : 60),
+      dailyTokenLimit: input.dailyTokenLimit ?? (existingIdx >= 0 ? list[existingIdx].dailyTokenLimit : 500_000),
+      enabled: input.enabled ?? (existingIdx >= 0 ? list[existingIdx].enabled : true),
+    };
+
+    if (existingIdx >= 0) {
+      list[existingIdx] = updated;
+    } else {
+      list.push(updated);
+    }
+    return updated;
+  }
+
+  updateTeam(
+    id: string,
+    patch: {
+      name?: string;
+      apiKey?: string;
+      monthlyBudgetUsd?: number;
+      rpmLimit?: number;
+      dailyTokenLimit?: number;
+      enabled?: boolean;
+    },
+  ): TeamConfig {
+    const list = this.getTeams();
+    const existing = list.find((t) => t.id === id);
+    if (!existing) {
+      throw new GatewayError(`Team '${id}' not found.`, {
+        statusCode: 404,
+        errorType: "invalid_request_error",
+        code: "not_found",
+        retryable: false,
+      });
+    }
+    if (typeof patch.name === "string" && patch.name.trim()) existing.name = patch.name.trim();
+    if (typeof patch.apiKey === "string" && patch.apiKey.trim()) {
+      existing.apiKeyHash = hashApiKey(patch.apiKey.trim());
+    }
+    if (typeof patch.monthlyBudgetUsd === "number" && patch.monthlyBudgetUsd >= 0) {
+      existing.monthlyBudgetUsd = patch.monthlyBudgetUsd;
+    }
+    if (typeof patch.rpmLimit === "number" && patch.rpmLimit > 0) {
+      existing.rpmLimit = patch.rpmLimit;
+    }
+    if (typeof patch.dailyTokenLimit === "number" && patch.dailyTokenLimit >= 0) {
+      existing.dailyTokenLimit = patch.dailyTokenLimit;
+    }
+    if (typeof patch.enabled === "boolean") {
+      existing.enabled = patch.enabled;
+    }
+    return existing;
   }
 
   authenticate(authHeader: string | undefined): TeamConfig {

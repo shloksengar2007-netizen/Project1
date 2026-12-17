@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LLM Gateway — Admin Console</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <div>
+            <h1>LLM Gateway Console</h1>
+            <p class="subtitle">Multi-provider routing, teams, cost attribution &amp; guardrails</p>
+          </div>
+        </div>
+        <div class="auth-bar">
+          <input id="adminKeyInput" type="password" placeholder="Enter ADMIN_API_KEY" />
+          <button id="connectBtn" class="btn btn-primary">Unlock Admin</button>
+          <button id="refreshBtn" class="btn btn-secondary">Refresh</button>
+        </div>
+      </header>
+
+      <div id="statusBanner" class="banner hidden"></div>
+
+      <section class="kpis">
+        <article class="kpi">
+          <span class="kpi-label">Requests (30d)</span>
+          <strong id="kpiRequests" class="kpi-value">—</strong>
+        </article>
+        <article class="kpi">
+          <span class="kpi-label">Cache Hit Rate</span>
+          <strong id="kpiCacheRate" class="kpi-value">—</strong>
+        </article>
+        <article class="kpi">
+          <span class="kpi-label">Total Spend</span>
+          <strong id="kpiSpend" class="kpi-value">—</strong>
+        </article>
+        <article class="kpi">
+          <span class="kpi-label">Estimated Savings</span>
+          <strong id="kpiSaved" class="kpi-value accent">—</strong>
+        </article>
+      </section>
+
+      <div class="grid">
+        <section class="card">
+          <div class="card-header">
+            <h2>Teams &amp; Budgets</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Team</th>
+                  <th>RPM</th>
+                  <th>Monthly Spend</th>
+                  <th>Daily Tokens</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="teamsBody">
+                <tr><td colspan="5" class="muted">Unlock admin key to load teams.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <form id="teamForm" class="form-grid">
+            <input id="teamId" placeholder="Team ID (e.g. team-gamma)" required />
+            <input id="teamName" placeholder="Display Name" required />
+            <input id="teamKey" placeholder="New API Key (leave blank on edit)" />
+            <input id="teamBudget" type="number" step="0.01" min="0" placeholder="Monthly USD (50)" />
+            <input id="teamRpm" type="number" min="1" placeholder="RPM Limit (60)" />
+            <input id="teamDailyTokens" type="number" min="0" placeholder="Daily Tokens (500000)" />
+            <button type="submit" class="btn btn-primary">Save Team</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Routing, Cache &amp; Safety</h2>
+          </div>
+          <div id="circuitsList" class="circuits"></div>
+
+          <form id="configForm" class="stack">
+            <label class="field">
+              <span>Primary Provider Override</span>
+              <select id="primarySelect">
+                <option value="">Model-routed default</option>
+                <option value="openai">openai</option>
+                <option value="anthropic">anthropic</option>
+                <option value="ollama">ollama</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Fallback Order (comma-separated)</span>
+              <input id="fallbackInput" placeholder="anthropic,ollama" />
+            </label>
+            <div class="toggles">
+              <label><input id="cacheToggle" type="checkbox" checked /> Exact &amp; Semantic Cache</label>
+              <label><input id="safetyToggle" type="checkbox" checked /> Prompt Safety Filters</label>
+              <label><input id="injectionToggle" type="checkbox" checked /> Block Injection</label>
+              <label><input id="piiToggle" type="checkbox" checked /> Redact PII &amp; Keys</label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">Apply Config</button>
+              <button type="button" id="clearCacheBtn" class="btn btn-secondary">Clear Cache</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Cost Attribution Report</h2>
+          <button id="csvBtn" class="btn btn-secondary">Export CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Requests</th>
+                <th>Cache Hits</th>
+                <th>Tokens (In / Out)</th>
+                <th>Spend (USD)</th>
+                <th>Saved (USD)</th>
+              </tr>
+            </thead>
+            <tbody id="costModelBody">
+              <tr><td colspan="6" class="muted">No requests recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Gateway Request Tester</h2>
+        </div>
+        <form id="testerForm" class="form-grid">
+          <input id="testTeamKey" type="password" placeholder="Team Bearer Key (e.g. gw-alpha-dev-key)" required />
+          <select id="testModel">
+            <option value="auto">auto (dynamic cheap/smart)</option>
+            <option value="cheap">cheap</option>
+            <option value="smart">smart</option>
+            <option value="gpt-4o-mini">gpt-4o-mini</option>
+            <option value="gpt-4o">gpt-4o</option>
+            <option value="claude-3-5-haiku-latest">claude-3-5-haiku-latest</option>
+            <option value="llama3">llama3</option>
+          </select>
+          <input id="testPrompt" placeholder="Enter a prompt to test routing, cache & safety..." required />
+          <button type="submit" class="btn btn-primary">Send Request</button>
+        </form>
+        <pre id="testOutput" class="output">Response and gateway headers will appear here.</pre>
+      </section>
+    </div>
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>
