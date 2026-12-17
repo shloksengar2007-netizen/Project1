@@ -48,3 +48,33 @@ Set `AUTH_ENABLED=false` only if you want to temporarily disable team Bearer aut
 ```bash
 npm test
 ```
+
+
+## Phase 4 — Observability
+
+The gateway exposes Prometheus metrics at `GET /metrics` and writes structured JSON request/provider logs. Request IDs are returned in `X-Request-Id`.
+
+### Metrics
+- `gateway_requests_total`: HTTP request count by method, route and status.
+- `gateway_request_duration_seconds`: request latency histogram.
+- `gateway_errors_total`: HTTP errors (status >= 400).
+- `gateway_tokens_total`: input/output tokens by provider and model.
+- `gateway_request_cost_usd_total`: estimated cost by provider and model.
+
+Usage and cost are attributed from provider response usage. Cost is an estimate; keep pricing assumptions current. The metrics endpoint is excluded from its own request counters.
+
+### Local monitoring
+Start the gateway on port 3000, then run:
+```bash
+docker compose -f docker-compose.monitoring.yml up -d
+```
+Prometheus: http://localhost:9090  
+Grafana: http://localhost:3001 (local default admin/admin; change before exposing).
+
+Prometheus scrapes `host.docker.internal:3000/metrics`. Update `monitoring/prometheus/prometheus.yml` if your gateway runs elsewhere. Grafana dashboard and Prometheus datasource are provisioned from `monitoring/grafana/`.
+
+### Alerts
+Rules in `monitoring/prometheus/alerts.yml` alert on error ratio above 5%, P95 latency above 2 seconds, and an unavailable scrape target.
+
+### Tracing limitation
+Structured provider-call span events and request IDs are included. A full OpenTelemetry SDK/OTLP exporter is not yet configured; do not treat these logs as distributed traces.

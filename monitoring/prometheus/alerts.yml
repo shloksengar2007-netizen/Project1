@@ -1,0 +1,18 @@
+groups:
+  - name: llm-gateway
+    rules:
+      - alert: GatewayHighErrorRate
+        expr: sum(rate(gateway_errors_total[5m])) / clamp_min(sum(rate(gateway_requests_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "LLM Gateway error rate exceeds 5%" }
+      - alert: GatewayHighP95Latency
+        expr: histogram_quantile(0.95, sum by (le) (rate(gateway_request_duration_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "LLM Gateway P95 latency exceeds 2 seconds" }
+      - alert: GatewayUnavailable
+        expr: up{job="llm-gateway"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "LLM Gateway metrics target is unavailable" }

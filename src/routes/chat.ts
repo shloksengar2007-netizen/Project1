@@ -6,6 +6,8 @@ import type { BudgetTracker } from "../limits/budget.js";
 import type { TokenBucketRateLimiter } from "../limits/rateLimiter.js";
 import { type ModelRouter } from "../modelRouter.js";
 import { parseChatCompletionRequest } from "../schemas.js";
+import { markProvider, recordProviderSpan, recordUsage } from "../observability.js";
+import { estimateCostUsd } from "../limits/budget.js";
 
 export interface ChatRouterDeps {
   getRouter: () => ModelRouter;
@@ -56,8 +58,10 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         const modelRouter = deps.getRouter();
 
         if (normalizedRequest.stream) {
+          const providerStarted = Date.now();
           const { stream, meta } =
             await modelRouter.executeChatCompletionStream(normalizedRequest);
+          markProvider(meta.provider, meta.modelUsed);
 
           res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
           res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -101,32 +105,28 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
               res.write(`data: ${JSON.stringify(internal.toBody())}\n\n`);
             }
           } finally {
-            if (team) {
-              deps.budgetTracker.recordUsage(
-                team.id,
-                meta.modelUsed,
-                streamPromptTokens,
-                streamCompletionTokens,
-              );
-            }
+            const streamCost = estimateCostUsd(meta.modelUsed, streamPromptTokens, streamCompletionTokens);
+            recordUsage(meta.provider, meta.modelUsed, streamPromptTokens, streamCompletionTokens, streamCost);
+            recordProviderSpan(meta.provider, meta.modelUsed, "completed", (Date.now()-providerStarted)/1000);
+            if (team) deps.budgetTracker.recordUsage(team.id, meta.modelUsed, streamPromptTokens, streamCompletionTokens);
           }
           res.write("data: [DONE]\n\n");
           res.end();
           return;
         }
 
+        const providerStarted = Date.now();
         const { response, meta } =
           await modelRouter.executeChatCompletion(normalizedRequest);
+        markProvider(meta.provider, meta.modelUsed);
 
+        const promptTokens = response.usage?.prompt_tokens ?? 0;
+        const completionTokens = response.usage?.completion_tokens ?? 0;
+        const costUsd = estimateCostUsd(meta.modelUsed, promptTokens, completionTokens);
+        recordUsage(meta.provider, meta.modelUsed, promptTokens, completionTokens, costUsd);
+        recordProviderSpan(meta.provider, meta.modelUsed, "completed", (Date.now()-providerStarted)/1000);
         if (team) {
-          const promptTokens = response.usage?.prompt_tokens ?? 0;
-          const completionTokens = response.usage?.completion_tokens ?? 0;
-          const costUsd = deps.budgetTracker.recordUsage(
-            team.id,
-            meta.modelUsed,
-            promptTokens,
-            completionTokens,
-          );
+          deps.budgetTracker.recordUsage(team.id, meta.modelUsed, promptTokens, completionTokens);
           res.setHeader("X-Gateway-Cost-Usd", costUsd.toFixed(6));
         }
 
