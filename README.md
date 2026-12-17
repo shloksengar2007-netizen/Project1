@@ -1,80 +1,115 @@
 # LLM Gateway
 
-An OpenAI-compatible multi-provider API gateway built with Express and TypeScript. Clients send standard `POST /v1/chat/completions` requests; the gateway authenticates teams, enforces token-bucket rate limits and budgets, routes requests to OpenAI, Anthropic, or Ollama with fallback chains and circuit breaking, and returns OpenAI-format responses.
+An OpenAI-compatible multi-provider API gateway built with TypeScript and Express. It authenticates teams, enforces per-team limits, routes requests across OpenAI, Anthropic and Ollama, and can fail over between providers.
 
-## Architecture
+## Quick start (Docker)
 
-```
-Client -> Auth + Rate Limit + Budget -> Express (src/routes/chat.ts) -> ModelRouter + CircuitBreaker -> Providers (OpenAI | Anthropic | Ollama)
-```
+1. Clone the repository and copy the example environment:
+   ```bash
+   cp .env.example .env
+   ```
+2. Add your provider key(s) to `.env` (at least `OPENAI_API_KEY` for the default route). Set a strong `ADMIN_API_KEY` and `GRAFANA_PASSWORD`.
+3. Start the full stack:
+   ```bash
+   docker compose up --build -d
+   ```
+4. Send a request:
+   ```bash
+   curl http://localhost:3000/v1/chat/completions \
+     -H "Authorization: Bearer gw-alpha-dev-key" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello from my app"}]}'
+   ```
 
-- `config/gateway.yaml`: Model aliases, provider priorities, timeouts, retries, and circuit-breaker thresholds.
-- `config/teams.yaml`: Per-team SHA-256 API key hashes, RPM limits, monthly USD budgets, and daily token limits.
-- `src/auth/apiKeys.ts`: Bearer token authentication for team keys and admin endpoints.
-- `src/limits/rateLimiter.ts`: Per-team token-bucket RPM rate limiter returning `429` with `Retry-After`.
-- `src/limits/budget.ts`: Per-team monthly USD spend and daily token budget enforcement (`429 budget_exhausted`).
-- `src/modelRouter.ts`: Model-to-provider routing, retry/timeout handling, and failover chain execution.
-- `src/circuitBreaker.ts`: Per-provider circuit breaker (`closed` / `open` / `half_open`) to skip unhealthy providers.
-- `src/providers/`: `Provider` interface plus `OpenAIProvider`, `AnthropicProvider`, and `OllamaProvider`.
-- `src/errors.ts`: OpenAI-style error responses (`{"error":{"message","type","param","code"}}`).
+The included development team key is for local evaluation only. Replace the sample team keys with your own hashed keys before deploying. Do not commit `.env`.
 
-## Install & Run
+Services: Gateway `http://localhost:3000`; Prometheus `http://localhost:9090`; Grafana `http://localhost:3001`. Redis is internal to the Compose network. Grafana defaults to `admin` plus the configured `GRAFANA_PASSWORD`.
 
+## Run without Docker
+
+Requires Node.js 22+ and Redis 7+ for shared rate limiting.
 ```bash
 npm install
 cp .env.example .env
 npm run dev
 ```
+Set `REDIS_URL=redis://localhost:6379`. If REDIS_URL is omitted, rate limits use an in-memory token bucket and are not shared between processes.
 
-The server listens on `http://0.0.0.0:3000`.
+## Example client
 
-## Endpoints
+JavaScript using the official OpenAI SDK:
+```ts
+import OpenAI from "openai";
 
-- `GET /health`: Health check (`{"status":"ok"}`).
-- `GET /v1/models`: Available model aliases and their fallback chains.
-- `GET /v1/providers`: Configured primary/fallback chain and circuit breaker states.
-- `GET /admin/teams`: Protected (`Authorization: Bearer <ADMIN_API_KEY>`) view of team budgets and rate limits.
-- `POST /v1/chat/completions`: OpenAI-compatible chat completions (protected by `Authorization: Bearer <team_api_key>`; supports `stream: true` SSE).
+const client = new OpenAI({
+  apiKey: process.env.GATEWAY_API_KEY,
+  baseURL: "http://localhost:3000/v1",
+});
 
-## Dev Team Keys (`config/teams.yaml`)
+const completion = await client.chat.completions.create({
+  model: "gpt-4o-mini",
+  messages: [{ role: "user", content: "Summarize our release notes." }],
+});
+console.log(completion.choices[0]?.message.content);
+```
 
-- `team-alpha`: `gw-alpha-dev-key` (60 RPM, $50/month, 500k tokens/day)
-- `team-beta`: `gw-beta-dev-key` (20 RPM, $10/month, 100k tokens/day)
+Python:
+```python
+from openai import OpenAI
 
-Set `AUTH_ENABLED=false` only if you want to temporarily disable team Bearer auth locally.
+client = OpenAI(api_key="gw-alpha-dev-key", base_url="http://localhost:3000/v1")
+response = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(response.choices[0].message.content)
+```
 
-## Tests
+## API
+
+- `GET /health`: health check.
+- `GET /v1/models`: OpenAI-style model list, including configured fallback chains.
+- `GET /v1/providers`: provider and circuit-breaker status.
+- `POST /v1/chat/completions`: OpenAI-compatible chat completion; supports SSE streaming.
+- `GET /metrics`: Prometheus metrics.
+- `GET /admin/teams`: protected team usage and rate-limit status.
+
+Errors use a stable OpenAI-compatible envelope:
+```json
+{
+  "error": {
+    "message": "Human-readable explanation",
+    "type": "rate_limit_error",
+    "param": null,
+    "code": "rate_limit_exceeded"
+  }
+}
+```
+Clients should branch on `error.code`, not message text. Codes include `invalid_api_key`, `invalid_request_body`, `model_not_found`, `rate_limit_exceeded`, `budget_exhausted`, `provider_timeout`, `provider_connection_error`, `provider_rate_limit`, `provider_api_error`, and `internal_error`. HTTP status and `Retry-After` remain authoritative for retry behavior.
+
+## Configuration
+
+- `config/gateway.yaml`: model routes, provider priorities, timeouts, retry and circuit-breaker settings.
+- `config/teams.yaml`: team key hashes, RPM limits, monthly budgets and daily token limits.
+- `.env`: provider secrets and deployment overrides. Environment values take precedence over YAML.
+- `REDIS_URL`: enables a shared Redis-backed token bucket across gateway replicas; without it, an in-memory limiter is used.
+- `AUTH_ENABLED=false`: local-only switch to disable team authentication. Do not use in production.
+
+To create a SHA-256 key hash:
+```bash
+node -e "console.log(require('crypto').createHash('sha256').update('your-team-key').digest('hex'))"
+```
+
+## Development and tests
 
 ```bash
+npm install
 npm test
+npm run build
 ```
 
+The gateway test suite covers request validation, routing, model discovery, provider fallback/circuit breaking, authentication, rate limits and budgets. Docker Compose starts the gateway, Redis, Prometheus and Grafana together.
 
-## Phase 4 — Observability
+## Observability
 
-The gateway exposes Prometheus metrics at `GET /metrics` and writes structured JSON request/provider logs. Request IDs are returned in `X-Request-Id`.
-
-### Metrics
-- `gateway_requests_total`: HTTP request count by method, route and status.
-- `gateway_request_duration_seconds`: request latency histogram.
-- `gateway_errors_total`: HTTP errors (status >= 400).
-- `gateway_tokens_total`: input/output tokens by provider and model.
-- `gateway_request_cost_usd_total`: estimated cost by provider and model.
-
-Usage and cost are attributed from provider response usage. Cost is an estimate; keep pricing assumptions current. The metrics endpoint is excluded from its own request counters.
-
-### Local monitoring
-Start the gateway on port 3000, then run:
-```bash
-docker compose -f docker-compose.monitoring.yml up -d
-```
-Prometheus: http://localhost:9090  
-Grafana: http://localhost:3001 (local default admin/admin; change before exposing).
-
-Prometheus scrapes `host.docker.internal:3000/metrics`. Update `monitoring/prometheus/prometheus.yml` if your gateway runs elsewhere. Grafana dashboard and Prometheus datasource are provisioned from `monitoring/grafana/`.
-
-### Alerts
-Rules in `monitoring/prometheus/alerts.yml` alert on error ratio above 5%, P95 latency above 2 seconds, and an unavailable scrape target.
-
-### Tracing limitation
-Structured provider-call span events and request IDs are included. A full OpenTelemetry SDK/OTLP exporter is not yet configured; do not treat these logs as distributed traces.
+Request IDs are returned in `X-Request-Id`. Prometheus metrics are available at `/metrics`; Grafana provisions the gateway dashboard and Prometheus datasource automatically. Estimated cost metrics are estimates, not billing records. Change default credentials before exposing monitoring endpoints.
