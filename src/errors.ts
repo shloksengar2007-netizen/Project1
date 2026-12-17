@@ -12,6 +12,7 @@ export interface GatewayErrorOptions {
   code?: string | null;
   param?: string | null;
   retryable?: boolean;
+  headers?: Record<string, string>;
 }
 
 export interface OpenAIErrorBody {
@@ -29,6 +30,7 @@ export class GatewayError extends Error {
   readonly code: string | null;
   readonly param: string | null;
   readonly retryable: boolean;
+  readonly headers: Record<string, string>;
 
   constructor(message: string, options: GatewayErrorOptions = {}) {
     super(message);
@@ -40,6 +42,7 @@ export class GatewayError extends Error {
     this.retryable =
       options.retryable ??
       (this.statusCode >= 500 || this.statusCode === 429 || this.statusCode === 408);
+    this.headers = options.headers ?? {};
   }
 
   toBody(): OpenAIErrorBody {
@@ -70,6 +73,9 @@ export function errorMiddleware(
   _next: NextFunction,
 ): void {
   if (err instanceof GatewayError) {
+    for (const [k, v] of Object.entries(err.headers)) {
+      res.setHeader(k, v);
+    }
     res.status(err.statusCode).json(err.toBody());
     return;
   }

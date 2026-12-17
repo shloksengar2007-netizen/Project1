@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import OpenAI from "openai";
-import { createApp } from "../src/app.js";
+import { hashApiKey, TeamAuthService, type TeamConfig } from "../src/auth/apiKeys.js";
+import { createApp, type CreateAppOptions } from "../src/app.js";
 import { CircuitBreaker } from "../src/circuitBreaker.js";
 import { GatewayError } from "../src/errors.js";
+import { BudgetTracker } from "../src/limits/budget.js";
+import { TokenBucketRateLimiter } from "../src/limits/rateLimiter.js";
 import { ModelRouter, resetModelRouterCache } from "../src/modelRouter.js";
 import {
   AnthropicProvider,
@@ -92,8 +95,9 @@ function fakeOpenAIClient(options: {
 async function withServer(
   router: ModelRouter,
   fn: (baseUrl: string) => Promise<void>,
+  appOptions: Omit<CreateAppOptions, "getRouter"> = { requireAuth: false },
 ): Promise<void> {
-  const app = createApp({ getRouter: () => router });
+  const app = createApp({ getRouter: () => router, ...appOptions });
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const addr = server.address() as AddressInfo;
@@ -729,5 +733,154 @@ describe("LLM Gateway", () => {
       const data = (await chatRes.json()) as ChatCompletionResponse;
       assert.equal(data.choices[0].message.content, "Served by llama3.2");
     });
+  });
+
+  it("enforces per-team Bearer auth (401), token-bucket RPM rate limits (429), and budgets (429)", async () => {
+    let nowMs = 1_700_000_000_000;
+    const alphaKey = "gw-team-alpha-secret";
+    const betaKey = "gw-team-beta-secret";
+    process.env.ADMIN_API_KEY = "gw-admin-secret";
+
+    const teams: TeamConfig[] = [
+      {
+        id: "team-alpha",
+        name: "Alpha",
+        apiKeyHash: hashApiKey(alphaKey),
+        monthlyBudgetUsd: 1.0,
+        rpmLimit: 2,
+        dailyTokenLimit: 100_000,
+        enabled: true,
+      },
+      {
+        id: "team-beta",
+        name: "Beta",
+        apiKeyHash: hashApiKey(betaKey),
+        monthlyBudgetUsd: 0.000001, // tiny budget to verify exhaustion
+        rpmLimit: 10,
+        dailyTokenLimit: 20,
+        enabled: true,
+      },
+    ];
+
+    const auth = new TeamAuthService(teams);
+    const rateLimiter = new TokenBucketRateLimiter({ now: () => nowMs });
+    const budgetTracker = new BudgetTracker({ now: () => new Date(nowMs) });
+    const router = makeSingleOpenAIRouter(fakeOpenAIClient());
+
+    await withServer(
+      router,
+      async (url) => {
+        // 1. Missing or invalid key -> 401
+        const missingRes = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(missingRes.status, 401);
+        assert.equal((await missingRes.json()).error.code, "invalid_api_key");
+
+        const invalidRes = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer wrong-key",
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(invalidRes.status, 401);
+        assert.equal((await invalidRes.json()).error.code, "invalid_api_key");
+
+        // 2. Valid key -> 200 with rate-limit + cost headers (RPM = 2)
+        const ok1 = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${alphaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(ok1.status, 200);
+        assert.equal(ok1.headers.get("x-gateway-team"), "team-alpha");
+        assert.equal(ok1.headers.get("x-ratelimit-limit"), "2");
+        assert.equal(ok1.headers.get("x-ratelimit-remaining"), "1");
+
+        const ok2 = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${alphaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(ok2.status, 200);
+        assert.equal(ok2.headers.get("x-ratelimit-remaining"), "0");
+
+        // 3. 3rd immediate request exceeds RPM=2 -> 429 rate_limit_exceeded + Retry-After
+        const rateLimited = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${alphaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(rateLimited.status, 429);
+        assert.ok(Number(rateLimited.headers.get("retry-after")) >= 1);
+        const rlBody = await rateLimited.json();
+        assert.equal(rlBody.error.code, "rate_limit_exceeded");
+        assert.equal(rlBody.error.type, "rate_limit_error");
+
+        // Advance time by 35s -> 1+ token refilled -> succeeds again
+        nowMs += 35_000;
+        const okAfterRefill = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${alphaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(okAfterRefill.status, 200);
+
+        // 4. Budget exhaustion for team-beta (1st call uses 14 tokens & >$0.000001)
+        const beta1 = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${betaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(beta1.status, 200);
+
+        const betaExhausted = await fetch(`${url}/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${betaKey}`,
+          },
+          body: JSON.stringify(BODY),
+        });
+        assert.equal(betaExhausted.status, 429);
+        const budgetErr = (await betaExhausted.json()).error;
+        assert.equal(budgetErr.code, "budget_exhausted");
+        assert.match(budgetErr.message, /budget exhausted/i);
+
+        // 5. Protected /admin/teams endpoint
+        const adminUnauth = await fetch(`${url}/admin/teams`);
+        assert.equal(adminUnauth.status, 401);
+
+        const adminOk = await fetch(`${url}/admin/teams`, {
+          headers: { Authorization: "Bearer gw-admin-secret" },
+        });
+        assert.equal(adminOk.status, 200);
+        const adminData = await adminOk.json();
+        assert.equal(adminData.teams.length, 2);
+        const betaSummary = adminData.teams.find((t: any) => t.id === "team-beta");
+        assert.equal(betaSummary.remainingBudgetUsd, 0);
+        assert.equal(betaSummary.dailyTokensUsed, 14);
+      },
+      { auth, rateLimiter, budgetTracker, requireAuth: true },
+    );
   });
 });
