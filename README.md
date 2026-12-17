@@ -1,57 +1,56 @@
 # LLM Gateway
 
-An OpenAI-compatible API gateway. Clients send standard `POST /v1/chat/completions` requests; the gateway routes them to OpenAI and returns an OpenAI-format response.
+An OpenAI-compatible multi-provider API gateway built with Express and TypeScript. Clients send standard `POST /v1/chat/completions` requests; the gateway routes them to OpenAI, Anthropic, or Ollama with configurable fallback chains, retries, timeouts, and per-provider circuit breaking.
 
 ## Architecture
 
 ```
-Client -> FastAPI (app/routes/chat.py) -> ModelRouter -> Provider -> OpenAI API
+Client -> Express (src/routes/chat.ts) -> ModelRouter + CircuitBreaker -> Providers (OpenAI | Anthropic | Ollama)
 ```
 
-- `app/schemas.py`: Pydantic request/response models.
-- `app/model_router.py`: hard-coded model-to-provider routing.
-- `app/providers/`: provider interface and OpenAI adapter.
-- `app/errors.py`: OpenAI-style error responses.
-- `app/config.py`: environment-based settings.
+- `src/schemas.ts`: Zod request validation and OpenAI-compatible response types.
+- `src/modelRouter.ts`: Model-to-provider routing, retry/timeout handling, and failover chain execution.
+- `src/circuitBreaker.ts`: Per-provider circuit breaker (`closed` / `open` / `half_open`) to skip unhealthy providers.
+- `src/providers/`: `Provider` interface plus `OpenAIProvider`, `AnthropicProvider`, and `OllamaProvider`.
+- `src/errors.ts`: OpenAI-style error responses (`{"error":{"message","type","param","code"}}`).
+- `src/config.ts`: Environment-based settings.
 
-## Install
+## Install & Run
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-## Configure
+The server listens on `http://0.0.0.0:3000`.
 
-Copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The real key is read from the environment and must never be committed. `.env` is git-ignored.
+## Endpoints
 
-| Variable | Purpose |
-|---|---|
-| `OPENAI_API_KEY` | OpenAI API key |
-| `DEFAULT_MODEL` | Default model; defaults to `gpt-4o-mini` |
-| `PROVIDER_TIMEOUT_SECONDS` | Provider request timeout; defaults to 60 seconds |
+- `GET /health`: Health check (`{"status":"ok"}`).
+- `GET /v1/providers`: Configured primary/fallback chain, supported models, and circuit breaker status.
+- `POST /v1/chat/completions`: OpenAI-compatible chat completions (supports `stream: true` SSE ending in `data: [DONE]`). Response headers `X-Gateway-Provider` and `X-Gateway-Failover` indicate which provider served the request.
 
-## Run
+## Environment Variables
 
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-Health check: `GET /health`.
-
-## Chat completions
-
-Send a standard `POST /v1/chat/completions` request with `model`, `messages`, and optional `temperature`, `max_tokens`, `top_p`, or `stop`. Set `stream: true` for server-sent events ending in `data: [DONE]`.
-
-## Errors
-
-Errors use the OpenAI-compatible shape `{"error":{"message","type","param","code"}}`. The gateway handles invalid requests, unsupported models, missing credentials, provider errors, timeouts, and unexpected server errors without exposing secrets or stack traces.
+| Variable | Purpose | Default |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI API key | — |
+| `OPENAI_BASE_URL` | Optional OpenAI base URL override | OpenAI default |
+| `ANTHROPIC_API_KEY` | Anthropic API key | — |
+| `ANTHROPIC_BASE_URL` | Anthropic API base URL | `https://api.anthropic.com` |
+| `OLLAMA_BASE_URL` | Ollama API base URL | `http://localhost:11434` |
+| `DEFAULT_MODEL` | Default model when omitted | `gpt-4o-mini` |
+| `PRIMARY_PROVIDER` | Optional primary provider override (`openai`, `anthropic`, `ollama`) | Routed by model |
+| `FALLBACK_PROVIDERS` | Comma-separated fallback provider order | `anthropic,ollama` |
+| `PROVIDER_TIMEOUT_SECONDS` | Per-request provider timeout | `60` |
+| `PROVIDER_MAX_RETRIES` | Retries per provider before failover | `1` |
+| `PROVIDER_RETRY_DELAY_MS` | Base retry backoff delay in ms | `200` |
+| `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | Failures before opening circuit | `3` |
+| `CIRCUIT_BREAKER_COOLDOWN_SECONDS` | Cooldown before half-open probe | `30` |
 
 ## Tests
 
 ```bash
-pytest
+npm test
 ```
-
-Tests mock the OpenAI SDK client; no real API calls or credits are used.

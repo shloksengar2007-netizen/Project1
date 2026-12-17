@@ -1,0 +1,5 @@
+{
+  "name": "LLM Gateway",
+  "description": "An OpenAI-compatible API gateway that routes chat completion requests to OpenAI.",
+  "requestFramePermissions": []
+}
