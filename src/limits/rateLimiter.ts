@@ -14,6 +14,12 @@ export interface RateLimitDecision {
   retryAfterSeconds: number;
 }
 
+export interface RateLimiter {
+  consume(team: TeamConfig): RateLimitDecision | Promise<RateLimitDecision>;
+  peek(team: TeamConfig): RateLimitDecision | Promise<RateLimitDecision>;
+  reset(teamId?: string): void | Promise<void>;
+}
+
 export class TokenBucketRateLimiter {
   private readonly buckets = new Map<string, BucketState>();
   private readonly nowFn: () => number;
