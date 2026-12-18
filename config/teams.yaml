@@ -1,23 +1,4 @@
-# Per-team API keys, rate limits (RPM), and token/USD budgets.
-# Store SHA-256 hashes of team API keys (never raw production secrets).
-# Generate a hash with: node -e "console.log(require('crypto').createHash('sha256').update('YOUR_KEY').digest('hex'))"
-# You can also override/define teams via GATEWAY_TEAMS_JSON in .env.
-
-teams:
-  - id: team-alpha
-    name: Alpha Engineering
-    # Hash for dev key "gw-alpha-dev-key"
-    api_key_hash: "83a3bda9d9738963992c341c8beb449d962664ab8152a0f12a06381088286455"
-    monthly_budget_usd: 50.0
-    rpm_limit: 60
-    daily_token_limit: 500000
-    enabled: true
-
-  - id: team-beta
-    name: Beta Research
-    # Hash for dev key "gw-beta-dev-key"
-    api_key_hash: "bd4b85f858acf66e9413cbfc7e2779b77d24505587b14b171abb31b22e201b49"
-    monthly_budget_usd: 10.0
-    rpm_limit: 20
-    daily_token_limit: 100000
-    enabled: true
+# No demo credentials are enabled by default.
+# Create teams through the protected POST /admin/teams endpoint,
+# or provide GATEWAY_TEAMS_JSON with SHA-256 key hashes.
+teams: []

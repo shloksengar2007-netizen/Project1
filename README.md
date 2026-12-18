@@ -16,12 +16,21 @@ An OpenAI-compatible multi-provider API gateway built with TypeScript and Expres
 4. Send a request:
    ```bash
    curl http://localhost:3000/v1/chat/completions \
-     -H "Authorization: Bearer gw-alpha-dev-key" \
+     -H "Authorization: Bearer YOUR_TEAM_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello from my app"}]}'
    ```
 
-The included development team key is for local evaluation only. Replace the sample team keys with your own hashed keys before deploying. Do not commit `.env`.
+No demo team credentials are enabled by default. Create a team after startup using the admin secret:
+
+```bash
+curl -X POST http://localhost:3000/admin/teams \
+  -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"team-one","name":"Team One","apiKey":"generate-a-long-random-team-key","rpmLimit":60,"monthlyBudgetUsd":50,"dailyTokenLimit":500000}'
+```
+
+Use the exact team API key you supplied in your client. Keep `.env` private and never commit it.
 
 Services: Gateway `http://localhost:3000`; Prometheus `http://localhost:9090`; Grafana `http://localhost:3001`. Redis is internal to the Compose network. Grafana defaults to `admin` plus the configured `GRAFANA_PASSWORD`.
 
@@ -57,7 +66,7 @@ Python:
 ```python
 from openai import OpenAI
 
-client = OpenAI(api_key="gw-alpha-dev-key", base_url="http://localhost:3000/v1")
+client = OpenAI(api_key="YOUR_TEAM_API_KEY", base_url="http://localhost:3000/v1")
 response = client.chat.completions.create(
     model="gpt-4o-mini",
     messages=[{"role": "user", "content": "Hello"}],
@@ -113,6 +122,6 @@ npm run build
 
 The gateway test suite covers request validation, routing, model discovery, provider fallback/circuit breaking, authentication, rate limits and budgets. Docker Compose starts the gateway, Redis, Prometheus and Grafana together.
 
-## Observability
+## Production notes\n\n- Cache entries are isolated by authenticated team ID; anonymous requests share only the anonymous cache namespace.\n- The default team configuration is empty. Provision team credentials through the protected admin API or secure environment configuration.\n- Redis currently shares rate-limit state. Budget and cost-report ledgers are still process-memory based; use a persistent database before running multiple replicas or relying on durable financial reporting.\n- Keep `/metrics`, Prometheus, Grafana, and admin endpoints private or behind trusted network access.\n\n## Observability
 
 Request IDs are returned in `X-Request-Id`. Prometheus metrics are available at `/metrics`; Grafana provisions the gateway dashboard and Prometheus datasource automatically. Estimated cost metrics are estimates, not billing records. Change default credentials before exposing monitoring endpoints.

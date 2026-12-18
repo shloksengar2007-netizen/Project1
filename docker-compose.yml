@@ -4,19 +4,27 @@ services:
     ports:
       - "${GATEWAY_PORT:-3000}:3000"
     environment:
+      NODE_ENV: production
       PORT: 3000
       REDIS_URL: redis://redis:6379
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-this-admin-key}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?Set a strong ADMIN_API_KEY in .env}
       AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      GATEWAY_TEAMS_JSON: ${GATEWAY_TEAMS_JSON:-}
     depends_on:
       redis:
         condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   redis:
     image: redis:7-alpine
@@ -38,7 +46,8 @@ services:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
 
   grafana:
     image: grafana/grafana:11.2.0
@@ -46,7 +55,7 @@ services:
       - "3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-change-this-password}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set a strong GRAFANA_PASSWORD in .env}
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro

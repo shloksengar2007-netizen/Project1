@@ -190,7 +190,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
           req.header("x-gateway-cache")?.toLowerCase() === "bypass" ||
           req.header("cache-control")?.toLowerCase().includes("no-cache") ===
             true;
-        const cacheResult = deps.cache.lookup(normalizedRequest, bypassCache);
+        const cacheResult = deps.cache.lookup(normalizedRequest, bypassCache, team?.id ?? "anonymous");
         recordCacheEvent(cacheResult.hitType);
         res.setHeader("X-Gateway-Cache", cacheResult.hitType);
 
@@ -249,7 +249,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
           (Date.now() - providerStarted) / 1000,
         );
 
-        deps.cache.store(normalizedRequest, response, costUsd);
+        deps.cache.store(normalizedRequest, response, costUsd, team?.id ?? "anonymous");
 
         if (team) {
           deps.budgetTracker.recordUsage(

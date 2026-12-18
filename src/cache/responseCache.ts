@@ -24,6 +24,7 @@ export interface CacheStats {
 
 interface CacheEntry {
   exactKey: string;
+  tenantId: string;
   normalizedText: string;
   tokens: Set<string>;
   model: string;
@@ -117,8 +118,9 @@ export class ResponseCache {
     this.enabled = enabled;
   }
 
-  private buildExactKey(req: ChatCompletionRequest): string {
+  private buildExactKey(req: ChatCompletionRequest, tenantId: string): string {
     const payload = JSON.stringify({
+      tenantId,
       model: req.model ?? "",
       messages: req.messages,
       temperature: req.temperature ?? null,
@@ -138,14 +140,14 @@ export class ResponseCache {
     }
   }
 
-  lookup(req: ChatCompletionRequest, bypass = false): CacheLookupResult {
+  lookup(req: ChatCompletionRequest, bypass = false, tenantId = "anonymous"): CacheLookupResult {
     if (!this.enabled || req.stream || bypass) {
       this.bypasses += 1;
       return { hitType: "BYPASS" };
     }
 
     this.evictExpired();
-    const exactKey = this.buildExactKey(req);
+    const exactKey = this.buildExactKey(req, tenantId);
     const exact = this.entries.get(exactKey);
     if (exact) {
       // Refresh LRU insertion order
@@ -168,6 +170,7 @@ export class ResponseCache {
       let bestScore = 0;
 
       for (const entry of this.entries.values()) {
+        if (entry.tenantId !== tenantId) continue;
         if (entry.model !== (req.model ?? "")) continue;
         if (entry.temperature > 0.3) continue;
         const score = jaccardSimilarity(queryTokens, entry.tokens);
@@ -196,6 +199,7 @@ export class ResponseCache {
     req: ChatCompletionRequest,
     response: ChatCompletionResponse,
     costUsd: number,
+    tenantId = "anonymous",
   ): void {
     if (!this.enabled || req.stream) return;
     this.evictExpired();
@@ -206,10 +210,11 @@ export class ResponseCache {
     }
 
     const now = this.nowFn();
-    const exactKey = this.buildExactKey(req);
+    const exactKey = this.buildExactKey(req, tenantId);
     const normalizedText = normalizePromptText(req.messages);
     this.entries.set(exactKey, {
       exactKey,
+      tenantId,
       normalizedText,
       tokens: tokenize(normalizedText),
       model: req.model ?? "",
