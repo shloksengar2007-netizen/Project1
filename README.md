@@ -103,6 +103,10 @@ Clients should branch on `error.code`, not message text. Codes include `invalid_
 
 - `config/gateway.yaml`: model routes, provider priorities, timeouts, retry and circuit-breaker settings.
 - `config/teams.yaml`: team key hashes, RPM limits, monthly budgets and daily token limits.
+- `GATEWAY_TEAMS_JSON`: optional JSON array of team definitions. It is merged over YAML by team ID and is useful on hosts with ephemeral filesystems. Use `api_key_hash` (SHA-256 hex), not a plaintext key. Example:
+  ```json
+  [{"id":"team-one","name":"Team One","api_key_hash":"<64-character-sha256-hex>","rpm_limit":60,"monthly_budget_usd":50,"daily_token_limit":500000,"enabled":true}]
+  ```
 - `.env`: provider secrets and deployment overrides. Environment values take precedence over YAML.
 - `REDIS_URL`: enables a shared Redis-backed token bucket across gateway replicas; without it, an in-memory limiter is used.
 - `AUTH_ENABLED=false`: local-only switch to disable team authentication. Do not use in production.
@@ -122,6 +126,6 @@ npm run build
 
 The gateway test suite covers request validation, routing, model discovery, provider fallback/circuit breaking, authentication, rate limits and budgets. Docker Compose starts the gateway, Redis, Prometheus and Grafana together.
 
-## Production notes\n\n- Cache entries are isolated by authenticated team ID; anonymous requests share only the anonymous cache namespace.\n- The default team configuration is empty. Provision team credentials through the protected admin API or secure environment configuration.\n- Redis currently shares rate-limit state. Budget and cost-report ledgers are still process-memory based; use a persistent database before running multiple replicas or relying on durable financial reporting.\n- Keep `/metrics`, Prometheus, Grafana, and admin endpoints private or behind trusted network access.\n\n## Observability
+## Production notes\n\n- Cache entries are isolated by authenticated team ID; anonymous requests share only the anonymous cache namespace.\n- The default team configuration is empty. Provision team credentials through the protected admin API or secure environment configuration.\n- Redis shares rate-limit state when configured. Team definitions can be supplied through GATEWAY_TEAMS_JSON so they survive service restarts without a paid database. Budget and cost-report ledgers are still process-memory based and reset on restart; they are estimates, not durable financial records. Render's free Key Value has persistence disabled in this deployment, so its rate-limit state can also reset after a restart. This free setup is suitable for a demo, not durable production accounting.\n- Keep `/metrics`, Prometheus, Grafana, and admin endpoints private or behind trusted network access.\n\n## Observability
 
 Request IDs are returned in `X-Request-Id`. Prometheus metrics are available at `/metrics`; Grafana provisions the gateway dashboard and Prometheus datasource automatically. Estimated cost metrics are estimates, not billing records. Change default credentials before exposing monitoring endpoints.
