@@ -5,7 +5,7 @@ import type { RouteTarget } from "./gatewayConfig.js";
 import {
   AnthropicProvider,
   OllamaProvider,
-  OpenAIProvider,
+  OpenAIProvider,\n  GroqProvider,
   type Provider,
   type StreamChunk,
 } from "./providers/index.js";
@@ -13,7 +13,7 @@ import type { ChatCompletionRequest, ChatCompletionResponse } from "./schemas.js
 
 export const MODEL_ROUTES: Record<string, ProviderName> = {
   "gpt-4o": "openai",
-  "gpt-4o-mini": "openai",
+  "gpt-4o-mini": "openai",\n  "llama-3.3-70b-versatile": "groq",
   "claude-3-5-sonnet-latest": "anthropic",
   "claude-3-5-haiku-latest": "anthropic",
   "claude-3-7-sonnet-latest": "anthropic",
@@ -27,7 +27,7 @@ export const MODEL_ROUTES: Record<string, ProviderName> = {
 export const DEFAULT_FALLBACK_MODELS: Record<ProviderName, string> = {
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-haiku-latest",
-  ollama: "llama3",
+  ollama: "llama3",\n  groq: "llama-3.3-70b-versatile",
 };
 
 export type ProviderFactory = () => Provider;
@@ -68,7 +68,7 @@ function buildOpenAI(): Provider {
   });
 }
 
-function buildAnthropic(): Provider {
+function buildGroq(): Provider {\n  const settings = getSettings();\n  return new GroqProvider({ apiKey: settings.groqApiKey, timeoutSeconds: settings.providerTimeoutSeconds });\n}\n\nfunction buildAnthropic(): Provider {
   const settings = getSettings();
   if (!settings.anthropicApiKey) {
     throw new GatewayError(
@@ -107,7 +107,7 @@ function buildOllama(): Provider {
 export const DEFAULT_FACTORIES: Record<ProviderName, ProviderFactory> = {
   openai: buildOpenAI,
   anthropic: buildAnthropic,
-  ollama: buildOllama,
+  ollama: buildOllama,\n  groq: buildGroq,
 };
 
 function sleep(ms: number): Promise<void> {
