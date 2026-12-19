@@ -17,7 +17,7 @@ providers:
     priority: 1
     base_url: https://api.groq.com/openai/v1
     timeout_ms: 60000
-    fallback_model: llama-3.3-70b-versatile
+    fallback_model: openai/gpt-oss-120b
   openai:
     priority: 2
     timeout_ms: 60000
@@ -42,7 +42,7 @@ fallback_order:
 routes:
   gpt-4o:
     - provider: groq
-      model: llama-3.3-70b-versatile
+      model: openai/gpt-oss-120b
     - provider: openai
       model: gpt-4o
     - provider: anthropic
@@ -51,7 +51,7 @@ routes:
       model: llama3
   gpt-4o-mini:
     - provider: groq
-      model: llama-3.3-70b-versatile
+      model: openai/gpt-oss-120b
     - provider: openai
       model: gpt-4o-mini
     - provider: anthropic
