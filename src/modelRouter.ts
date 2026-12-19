@@ -352,10 +352,15 @@ export class ModelRouter {
           err instanceof GatewayError && err.retryable;
 
         if (!isRetryableGateway) {
+          // Missing credentials or an unavailable adapter are configuration
+          // problems, not provider health failures. Do not open the circuit:
+          // an operator can fix the secret without waiting for cooldown.
           if (
             err instanceof GatewayError &&
             err.statusCode !== 400 &&
-            err.code !== "provider_bad_request"
+            err.code !== "provider_bad_request" &&
+            err.code !== "missing_api_key" &&
+            err.code !== "provider_not_configured"
           ) {
             this.circuitBreaker.recordFailure(providerName, err.message);
           }
