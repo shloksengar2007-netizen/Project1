@@ -20,7 +20,8 @@ export type ProviderName = "openai" | "anthropic" | "ollama" | "groq";
 
 export interface Settings {
   port: number;
-  openaiApiKey: string | null;\n  groqApiKey: string | null;
+  openaiApiKey: string | null;
+  groqApiKey: string | null;
   openaiBaseUrl: string | null;
   anthropicApiKey: string | null;
   anthropicBaseUrl: string;
@@ -86,7 +87,8 @@ export function getSettings(): Settings {
 
   return {
     port: parsePositiveNumber(process.env.PORT, 3000),
-    openaiApiKey: cleanKey(process.env.OPENAI_API_KEY),\n    groqApiKey: cleanKey(process.env.GROQ_API_KEY),
+    openaiApiKey: cleanKey(process.env.OPENAI_API_KEY),
+    groqApiKey: cleanKey(process.env.GROQ_API_KEY),
     openaiBaseUrl:
       (process.env.OPENAI_BASE_URL ?? "").trim() ||
       yamlCfg.providers?.openai?.base_url ||
