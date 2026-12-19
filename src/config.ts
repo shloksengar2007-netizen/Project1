@@ -16,11 +16,11 @@ const PLACEHOLDER_KEYS = new Set([
   "",
 ]);
 
-export type ProviderName = "openai" | "anthropic" | "ollama";
+export type ProviderName = "openai" | "anthropic" | "ollama" | "groq";
 
 export interface Settings {
   port: number;
-  openaiApiKey: string | null;
+  openaiApiKey: string | null;\n  groqApiKey: string | null;
   openaiBaseUrl: string | null;
   anthropicApiKey: string | null;
   anthropicBaseUrl: string;
@@ -44,7 +44,7 @@ function cleanKey(raw: string | undefined): string | null {
 
 function parseProviderList(raw: string | undefined): ProviderName[] {
   if (!raw) return [];
-  const valid = new Set<ProviderName>(["openai", "anthropic", "ollama"]);
+  const valid = new Set<ProviderName>(["openai", "anthropic", "ollama", "groq"]);
   const result: ProviderName[] = [];
   for (const part of raw.split(",")) {
     const item = part.trim().toLowerCase() as ProviderName;
@@ -57,7 +57,7 @@ function parseProviderList(raw: string | undefined): ProviderName[] {
 
 function parseProvider(raw: string | undefined): ProviderName | null {
   const item = (raw ?? "").trim().toLowerCase() as ProviderName;
-  return item === "openai" || item === "anthropic" || item === "ollama" ? item : null;
+  return item === "openai" || item === "anthropic" || item === "ollama" || item === "groq" ? item : null;
 }
 
 function parsePositiveNumber(raw: string | undefined, fallback: number): number {
@@ -86,7 +86,7 @@ export function getSettings(): Settings {
 
   return {
     port: parsePositiveNumber(process.env.PORT, 3000),
-    openaiApiKey: cleanKey(process.env.OPENAI_API_KEY),
+    openaiApiKey: cleanKey(process.env.OPENAI_API_KEY),\n    groqApiKey: cleanKey(process.env.GROQ_API_KEY),
     openaiBaseUrl:
       (process.env.OPENAI_BASE_URL ?? "").trim() ||
       yamlCfg.providers?.openai?.base_url ||
