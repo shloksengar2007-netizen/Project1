@@ -15,4 +15,5 @@ export {
   buildOllamaPayload,
   mapOllamaCompletion,
 } from "./ollamaProvider.js";
-\nexport { GroqProvider } from "./groqProvider.js";\n
+
+export { GroqProvider } from "./groqProvider.js";
