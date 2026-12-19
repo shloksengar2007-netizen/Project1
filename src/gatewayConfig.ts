@@ -30,7 +30,7 @@ export interface GatewayYamlConfig {
   routes?: Record<string, RouteTarget[]>;
 }
 
-const VALID_PROVIDERS = new Set<ProviderName>(["openai", "anthropic", "ollama"]);
+const VALID_PROVIDERS = new Set<ProviderName>(["openai", "anthropic", "ollama", "groq"]);
 
 export function loadGatewayYaml(
   configPath = process.env.GATEWAY_CONFIG_PATH ||
