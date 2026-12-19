@@ -15,7 +15,7 @@ import type { ChatCompletionRequest, ChatCompletionResponse } from "./schemas.js
 export const MODEL_ROUTES: Record<string, ProviderName> = {
   "gpt-4o": "openai",
   "gpt-4o-mini": "openai",
-  "llama-3.3-70b-versatile": "groq",
+  "openai/gpt-oss-120b": "groq",
   "claude-3-5-sonnet-latest": "anthropic",
   "claude-3-5-haiku-latest": "anthropic",
   "claude-3-7-sonnet-latest": "anthropic",
@@ -30,7 +30,7 @@ export const DEFAULT_FALLBACK_MODELS: Record<ProviderName, string> = {
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-haiku-latest",
   ollama: "llama3",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
 };
 
 export type ProviderFactory = () => Provider;
