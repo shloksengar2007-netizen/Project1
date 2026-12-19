@@ -8,7 +8,7 @@ import type { RateLimiter } from "../limits/rateLimiter.js";
 import type { ModelRouter } from "../modelRouter.js";
 import type { PromptSafetyFilter } from "../safety/promptFilter.js";
 
-const VALID_PROVIDERS = new Set<ProviderName>(["openai", "anthropic", "ollama"]);
+const VALID_PROVIDERS = new Set<ProviderName>(["openai", "anthropic", "ollama", "groq"]);
 
 export interface AdminRouterDeps {
   auth: TeamAuthService;
